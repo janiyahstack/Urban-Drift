@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title> Column mapper</title>
+</head>
+<body>
+   <h1>Upload Your City Dataset</h1>
+    <input type="file" id="csvFile" accept=".csv, .ipynb",>
+    <div id="mappingForm" style="display:none">
+        <h2>Match Your Columns</h2>
+        <div id="dropdowns"></div>
+        <button onclick="submitMapping()">Get Prediction</button>
+        <div id="results"></div>
+    </div>
+    
+<script>
+        const requiredColumns = {
+            "pct2000_2010": "Property value % change",
+            "pct_POCUPADA_1SM": "% Workers earning low income",
+            "pct_POCUPADA_5YMASSM": "% Workers earning high income",
+            "M2_2010": "Property size/value of current year",
+            "GRAPROES": "Average education level",
+            "M2_2000": "Property size/value in previous year/years"
+        }
+
+        let uploadedData = []
+
+        document.getElementById("csvFile").addEventListener("change", function(e) {
+            const file = e.target.files[0]
+            const reader = new FileReader()
+            reader.onload = function(e) {
+                const text = e.target.result
+                const rows = text.trim().split("\n")
+                const headers = rows[0].split(",")
+                uploadedData = rows.slice(1).map(row => {
+                    const values = row.split(",")
+                    return Object.fromEntries(headers.map((h, i) => [h.trim(), values[i]]))
+                })
+                buildDropdowns(headers.map(h => h.trim()))
+            }
+            reader.readAsText(file)
+        })
+
+        function buildDropdowns(headers) {
+            const container = document.getElementById("dropdowns")
+            container.innerHTML = ""
+            for (const [key, label] of Object.entries(requiredColumns)) {
+                container.innerHTML += `
+                    <div>
+                        <label>${label}</label><br>
+                        <select id="${key}">
+                            <option value="">-- select column --</option>
+                            ${headers.map(h => `<option value="${h}">${h}</option>`).join("")}
+                        </select>
+                    </div><br>
+                `
+            }
+            document.getElementById("mappingForm").style.display = "block"
+        }
+
+        function submitMapping() {
+            const mapping = {}
+    for (const key of Object.keys(requiredColumns)) {
+        const selected = document.getElementById(key).value
+        if (!selected) {
+            alert("Please map all 6 columns before submitting")
+            return
+        }
+        mapping[key] = selected
+    }
+       const rows = uploadedData.map(row => {
+        const mapped = {}
+        for (const [modelCol, userCol] of Object.entries(mapping)) {
+            mapped[modelCol] = parseFloat(row[userCol]) || 0
+        }
+        return mapped
+    })
+
+    fetch("https://urbandrift.onrender.com/predict-external", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({rows: rows})
+    })
+    .then(res => res.json())
+    .then(data => {
+   const predictions = data.predictions
+    const highRisk = predictions.filter(p => p === 2).length
+    const moderateRisk = predictions.filter(p => p === 1).length
+    const lowRisk = predictions.filter(p => p === 0).length
+        document.getElementById("results").innerHTML = `
+        <h2> Results </h2>
+        <p> 🟥 High Risk: ${highRisk}</p>
+        <p> 🟡 At Risk: ${moderateRisk}</p>
+        <p> 🟢 Stable: ${lowRisk}</p>
+        `;
+    })
+        .catch(err => alert("Error: " + err.message))
+        }
+        </script> 
+</body>
+</html>
